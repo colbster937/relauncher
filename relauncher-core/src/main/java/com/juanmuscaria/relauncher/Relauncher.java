@@ -370,6 +370,7 @@ public final class Relauncher {
     private static void applyLauncherWorkarounds(List<String> command) {
         applyPrismLauncherWorkaround(command);
         applyModrinthWorkaround(command);
+        applyMacStartOnFirstThreadWorkaround(command);
     }
 
     // PrismLauncher reads stdin for auth and game args via org.prismlauncher.EntryPoint,
@@ -433,6 +434,27 @@ public final class Relauncher {
         }
 
         System.out.println("[Relauncher] Modrinth workaround: replaced theseus wrapper with " + realMainClass);
+    }
+
+    // On macOS, the java launcher intercepts -XstartOnFirstThread itself:
+    // it re-execs the process on the main thread and drops the flag from the
+    // OS-level argv before our main() ever runs (it flips an internal
+    // JAVA_STARTED_ON_FIRST_THREAD_<pid> env var instead). That means none of
+    // CommandLineExtractor's capture strategies can ever see it, so we have to
+    // add it back ourselves rather than "preserve" it. Only relevant for
+    // client-side windowed launches (AWT/GLFW/LWJGL need the main thread).
+    private static void applyMacStartOnFirstThreadWorkaround(List<String> command) {
+        if (!"macos".equals(NativeLibs.osName())) return;
+        if (command.contains("-XstartOnFirstThread")) return;
+
+        try {
+            if (Platform.current().side() != Side.CLIENT) return;
+        } catch (Throwable ignored) {
+            return;
+        }
+
+        command.add(1, "-XstartOnFirstThread");
+        System.out.println("[Relauncher] macOS: re-added -XstartOnFirstThread (the JVM launcher strips it before we can observe the original command line)");
     }
 
     // returns a reason string for a known-unsupported launcher, null otherwise
